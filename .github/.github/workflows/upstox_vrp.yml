@@ -1,0 +1,51 @@
+name: Upstox VRP Options Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      expiry_date:
+        description: "Nifty expiry date (YYYY-MM-DD)"
+        required: true
+        default: "2026-12-17"
+      lots:
+        description: "Number of lots"
+        required: true
+        default: "1"
+  schedule:
+    - cron: "0 4 * * 1-5" # 09:30 AM IST Mon-Fri
+
+permissions:
+  contents: write
+
+jobs:
+  run-vrp-test:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install requests pandas numpy scipy
+
+      - name: Run VRP signal, exit rules, and paper condor check
+        env:
+          UPSTOX_ACCESS_TOKEN: ${{ secrets.UPSTOX_ACCESS_TOKEN }}
+          EXPIRY_DATE: ${{ github.event.inputs.expiry_date || '2026-12-17' }}
+          LOTS: ${{ github.event.inputs.lots || '1' }}
+        run: python run_vrp_upstox.py --expiry "$EXPIRY_DATE" --dte 7 --lots "$LOTS"
+
+      - name: Commit updated paper state
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add data/paper_state.json
+          if ! git diff --staged --quiet; then
+            git commit -m "Update VRP paper state"
+            git pull --rebase --autostash origin main
+            git push origin main
+          fi
